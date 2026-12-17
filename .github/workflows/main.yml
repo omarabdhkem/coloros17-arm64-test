@@ -35,10 +35,12 @@ jobs:
       - name: Connect ADB & Start Web Scrcpy
         run: |
           sleep 20
-          adb disconnect localhost:5555 || true
-          adb connect 127.0.0.1:5555
-          for i in $(seq 1 30); do
-            if adb -s 127.0.0.1:5555 shell echo ready 2>/dev/null | grep -q ready; then
+          adb disconnect 127.0.0.1:5555 || true
+          adb_ready=false
+          for i in $(seq 1 60); do
+            adb connect 127.0.0.1:5555 || true
+            boot_completed=$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            if [ "$boot_completed" = "1" ]; then
               adb_ready=true
               break
             fi

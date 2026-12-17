@@ -1,17 +1,47 @@
-name: ARM64 ReDroid Test
+name: Run ARM64 ReDroid in Browser
 
 on:
   workflow_dispatch:
 
 jobs:
-  redroid-check:
+  run-android:
     runs-on: ubuntu-24.04-arm
     steps:
-      - name: Check Kernel Modules for ReDroid
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Load Binder Module
         run: |
-          uname -r
-          lsmod | grep -E "binder|ashmem" || true
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
+
+      - name: Start ReDroid ARM64 Container
+        run: |
+          docker run -itd --rm --privileged \
+            --name redroid \
+            -v ~/data:/data \
+            -p 5555:5555 \
+            redroid/redroid:14.0.0-latest \
+            androidboot.redroid_gpu_mode=guest \
+            androidboot.redroid_width=720 \
+            androidboot.redroid_height=1280 \
+            androidboot.redroid_dpi=320
+
+      - name: Install ADB & Start Web Scrcpy
+        run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq linux-modules-extra-$(uname -r) || true
-          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" && echo "BINDER_OK" || echo "BINDER_FAIL"
-          docker --version
+          sudo apt-get install -y -qq android-tools-adb
+          sleep 15
+          adb connect localhost:5555
+          docker run -itd --rm --name ws-scrcpy \
+            --net=host \
+            haris123/ws-scrcpy || true
+
+      - name: Expose Browser Link & Keep Alive
+        run: |
+          chmod +x ./cloudflared
+          ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
+          sleep 10
+          echo "===== افتح الرابط ده في المتصفح ====="
+          grep -o 'https://[-0-9a-z]*\.trycloudflare\.com' tunnel.log | head -n 1
+          echo "===================================="
+          sleep 7200

@@ -1,15 +1,17 @@
-name: ARM64 Cuttlefish Check
+name: ARM64 ReDroid Test
 
 on:
   workflow_dispatch:
 
 jobs:
-  check-arm64:
+  redroid-check:
     runs-on: ubuntu-24.04-arm
     steps:
-      - name: Check Architecture and Resources
+      - name: Check Kernel Modules for ReDroid
         run: |
-          uname -m
-          nproc
-          free -h
-          ls -l /dev/kvm || echo "NO_KVM"
+          uname -r
+          lsmod | grep -E "binder|ashmem" || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq linux-modules-extra-$(uname -r) || true
+          sudo modprobe binder_linux devices="binder,hwbinder,vndbinder" && echo "BINDER_OK" || echo "BINDER_FAIL"
+          docker --version

@@ -7,9 +7,6 @@ jobs:
   run-android:
     runs-on: ubuntu-24.04-arm
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
       - name: Load Binder Module
         run: |
           sudo modprobe binder_linux devices="binder,hwbinder,vndbinder"
@@ -26,20 +23,27 @@ jobs:
             androidboot.redroid_height=1280 \
             androidboot.redroid_dpi=320
 
-      - name: Install ADB & Start Web Scrcpy
+      - name: Install Dependencies & Build ws-scrcpy (ARM64)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq android-tools-adb
-          sleep 15
+          sudo apt-get install -y -qq android-tools-adb git nodejs npm build-essential python3
+          git clone https://github.com
+          cd ws-scrcpy
+          npm install --no-audit --no-fund
+          npm run dist
+
+      - name: Connect ADB & Start Web Scrcpy
+        run: |
+          sleep 20
           adb connect localhost:5555
-          docker run -itd --rm --name ws-scrcpy \
-            --net=host \
-            haris123/ws-scrcpy || true
+          adb devices
+          cd ws-scrcpy/dist
+          nohup node index.js > ~/ws-scrcpy.log 2>&1 &
+          sleep 5
 
       - name: Expose Browser Link & Keep Alive
         run: |
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o ./cloudflared
-          ls -lh ./cloudflared
           chmod +x ./cloudflared
           ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
           sleep 10

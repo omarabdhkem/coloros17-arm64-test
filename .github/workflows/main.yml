@@ -27,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq android-tools-adb git nodejs npm build-essential python3
-          git clone https://github.com/NetrisTV/ws-scrcpy
+          git clone https://github.com/NetrisTV/ws-scrcpy.git
           cd ws-scrcpy
           npm install --no-audit --no-fund
           npm run dist

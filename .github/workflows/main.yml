@@ -27,9 +27,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq android-tools-adb git nodejs npm build-essential python3
-          REPO_USER="NetrisTV"
-          REPO_NAME="ws-scrcpy"
-          git clone "https://github.com{REPO_USER}/${REPO_NAME}.git"
+          git clone https://github.com/NetrisTV/ws-scrcpy
           cd ws-scrcpy
           npm install --no-audit --no-fund
           npm run dist
@@ -45,8 +43,7 @@ jobs:
 
       - name: Expose Browser Link & Keep Alive
         run: |
-          CF_URL="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64"
-          curl -fsSL "$CF_URL" -o ./cloudflared
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o ./cloudflared
           chmod +x ./cloudflared
           ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
           sleep 10

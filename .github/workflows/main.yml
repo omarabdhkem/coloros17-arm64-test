@@ -36,18 +36,54 @@ jobs:
         run: |
           sleep 20
           adb connect localhost:5555
-          adb devices
+          for i in $(seq 1 30); do
+            if adb -s localhost:5555 shell echo ready 2>/dev/null | grep -q ready; then
+              adb_ready=true
+              break
+            fi
+            sleep 2
+          done
+          adb devices -l
+          if [ "${adb_ready:-false}" != "true" ]; then
+            echo "ReDroid did not become reachable over ADB"
+            docker logs redroid 2>&1 | tail -n 100
+            exit 1
+          fi
           cd ws-scrcpy/dist
           nohup node index.js > ~/ws-scrcpy.log 2>&1 &
-          sleep 5
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:8000/ >/dev/null; then
+              echo "ws-scrcpy is ready on port 8000"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "ws-scrcpy did not become ready"
+          cat ~/ws-scrcpy.log
+          exit 1
 
       - name: Expose Browser Link & Keep Alive
         run: |
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o ./cloudflared
           chmod +x ./cloudflared
           ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
-          sleep 10
+          browser_url=""
+          for i in $(seq 1 30); do
+            browser_url=$(grep -oE 'https://[A-Za-z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1)
+            if [ -n "$browser_url" ] && curl -fsS "$browser_url" >/dev/null; then
+              break
+            fi
+            sleep 2
+          done
+          if [ -z "$browser_url" ]; then
+            echo "Cloudflare tunnel URL was not generated"
+            cat tunnel.log
+            exit 1
+          fi
           echo "===== افتح الرابط ده في المتصفح ====="
-          grep -o 'https://[-0-9a-z]*\.trycloudflare\.com' tunnel.log | head -n 1
+          echo "$browser_url"
           echo "===================================="
+          echo "## Browser link" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "$browser_url" >> "$GITHUB_STEP_SUMMARY"
           sleep 7200

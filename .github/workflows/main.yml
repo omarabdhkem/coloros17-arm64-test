@@ -38,6 +38,8 @@ jobs:
 
       - name: Expose Browser Link & Keep Alive
         run: |
+          curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o ./cloudflared
+          ls -lh ./cloudflared
           chmod +x ./cloudflared
           ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
           sleep 10

@@ -1,0 +1,16 @@
+name: ARM64 Cuttlefish Check
+
+on:
+workflow_dispatch:
+
+jobs:
+check-arm64:
+runs-on: ubuntu-24.04-arm
+steps:
+- name: Check Architecture and Resources
+run: |
+uname -m
+nproc
+free -h
+ls -l /dev/kvm || echo "NO_KVM"
+

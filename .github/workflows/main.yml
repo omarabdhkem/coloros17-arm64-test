@@ -37,19 +37,27 @@ jobs:
           sleep 20
           adb disconnect 127.0.0.1:5555 || true
           adb_ready=false
-          for i in $(seq 1 60); do
-            adb connect 127.0.0.1:5555 || true
-            boot_completed=$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
-            if [ "$boot_completed" = "1" ]; then
-              adb_ready=true
-              break
+          for i in $(seq 1 40); do
+            adb connect 127.0.0.1:5555 >/dev/null 2>&1 || true
+            device_state=$(adb -s 127.0.0.1:5555 get-state 2>/dev/null || true)
+            if [ "$device_state" = "offline" ]; then
+              adb disconnect 127.0.0.1:5555 >/dev/null 2>&1 || true
+            elif [ "$device_state" = "device" ]; then
+              boot_completed=$(adb -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+              if [ "$boot_completed" = "1" ]; then
+                adb_ready=true
+                break
+              fi
             fi
-            sleep 2
+            sleep 3
           done
           adb devices -l
           if [ "${adb_ready:-false}" != "true" ]; then
             echo "ReDroid did not become reachable over ADB"
+            docker inspect --format 'Container state: {{.State.Status}}; exit code: {{.State.ExitCode}}' redroid || true
             docker logs redroid 2>&1 | tail -n 100
+            docker exec redroid getprop sys.boot_completed 2>&1 || true
+            docker exec redroid logcat -d -t 100 2>&1 || true
             exit 1
           fi
           cd ws-scrcpy/dist

@@ -16,7 +16,7 @@ jobs:
           docker run -itd --rm --privileged \
             --name redroid \
             -v ~/data:/data \
-            -p 5555:5555 \
+            -p 127.0.0.1:5555:5555 \
             redroid/redroid:14.0.0-latest \
             androidboot.redroid_gpu_mode=guest \
             androidboot.redroid_width=720 \
@@ -26,7 +26,7 @@ jobs:
       - name: Install Dependencies & Build ws-scrcpy (ARM64)
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq android-tools-adb git nodejs npm build-essential python3
+          sudo apt-get install -y -qq android-tools-adb git nodejs npm build-essential python3 nginx apache2-utils
           git clone https://github.com/NetrisTV/ws-scrcpy.git
           cd ws-scrcpy
           npm install --no-audit --no-fund
@@ -62,28 +62,84 @@ jobs:
           cat ~/ws-scrcpy.log
           exit 1
 
+      - name: Protect Browser Access
+        env:
+          BROWSER_PASSWORD: ${{ secrets.BROWSER_PASSWORD }}
+        run: |
+          if [ -z "$BROWSER_PASSWORD" ]; then
+            echo "Set the BROWSER_PASSWORD Actions secret before running this workflow."
+            exit 1
+          fi
+          if [[ "$BROWSER_PASSWORD" == *$'\n'* || "$BROWSER_PASSWORD" == *$'\r'* ]]; then
+            echo "BROWSER_PASSWORD must not contain newline characters."
+            exit 1
+          fi
+          printf '%s\n' "$BROWSER_PASSWORD" | sudo htpasswd -i -B -c /etc/nginx/.htpasswd viewer
+          sudo chmod 640 /etc/nginx/.htpasswd
+          sudo chown root:www-data /etc/nginx/.htpasswd
+          sudo tee /etc/nginx/conf.d/redroid-proxy.conf >/dev/null <<'EOF'
+          server {
+              listen 127.0.0.1:8080;
+              server_name _;
+              auth_basic "ReDroid browser";
+              auth_basic_user_file /etc/nginx/.htpasswd;
+
+              location / {
+                  proxy_pass http://127.0.0.1:8000;
+                  proxy_http_version 1.1;
+                  proxy_set_header Upgrade $http_upgrade;
+                  proxy_set_header Connection "upgrade";
+                  proxy_set_header Host $host;
+                  proxy_read_timeout 3600s;
+              }
+          }
+          EOF
+          sudo nginx -t
+          sudo nginx -s reload || sudo nginx
+          status=$(curl --silent --output /dev/null --write-out '%{http_code}' http://127.0.0.1:8080/)
+          if [ "$status" != "401" ]; then
+            echo "The local authentication proxy returned HTTP $status instead of 401."
+            exit 1
+          fi
+
       - name: Expose Browser Link & Keep Alive
+        env:
+          BROWSER_PASSWORD: ${{ secrets.BROWSER_PASSWORD }}
         run: |
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64 -o ./cloudflared
           chmod +x ./cloudflared
-          ./cloudflared tunnel --url http://localhost:8000 > tunnel.log 2>&1 &
+          ./cloudflared tunnel --url http://127.0.0.1:8080 > tunnel.log 2>&1 &
+          tunnel_pid=$!
           browser_url=""
-          for i in $(seq 1 30); do
-            browser_url=$(grep -oE 'https://[A-Za-z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1)
-            if [ -n "$browser_url" ] && curl -fsS "$browser_url" >/dev/null; then
+          response_code=""
+          for i in $(seq 1 150); do
+            if ! kill -0 "$tunnel_pid" 2>/dev/null; then
+              echo "cloudflared exited before the public tunnel became ready."
+              cat tunnel.log
+              exit 1
+            fi
+            browser_url=$(grep -oE 'https://[A-Za-z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
+            if [ -n "$browser_url" ]; then
+              response_code=$(curl --silent --output /dev/null --write-out '%{http_code}' --connect-timeout 5 --max-time 10 "$browser_url" || true)
+            fi
+            if [ "$response_code" = "401" ]; then
               break
             fi
             sleep 2
           done
-          if [ -z "$browser_url" ]; then
-            echo "Cloudflare tunnel URL was not generated"
+          if [ -z "$browser_url" ] || [ "$response_code" != "401" ]; then
+            echo "Cloudflare URL did not resolve to the protected browser service (expected HTTP 401; got ${response_code:-no response})."
             cat tunnel.log
             exit 1
           fi
           echo "===== افتح الرابط ده في المتصفح ====="
           echo "$browser_url"
+          echo "اسم المستخدم: viewer"
+          echo "كلمة المرور: قيمة سر BROWSER_PASSWORD"
           echo "===================================="
           echo "## Browser link" >> "$GITHUB_STEP_SUMMARY"
           echo "" >> "$GITHUB_STEP_SUMMARY"
           echo "$browser_url" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "Browser username: \`viewer\`; password: the repository Actions secret \`BROWSER_PASSWORD\`." >> "$GITHUB_STEP_SUMMARY"
           sleep 7200

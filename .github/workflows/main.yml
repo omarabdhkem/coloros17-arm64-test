@@ -113,7 +113,7 @@ jobs:
           tunnel_pid=$!
           browser_url=""
           response_code=""
-          for i in $(seq 1 36); do
+          for i in $(seq 1 300); do
             if ! kill -0 "$tunnel_pid" 2>/dev/null; then
               echo "cloudflared exited before the public tunnel became ready."
               cat tunnel.log
@@ -121,10 +121,13 @@ jobs:
             fi
             browser_url=$(grep -oE 'https://[A-Za-z0-9-]+\.trycloudflare\.com' tunnel.log | head -n 1 || true)
             if [ -n "$browser_url" ]; then
-              response_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --connect-timeout 3 --max-time 5 "$browser_url" 2>>tunnel-check.log || true)
+              response_code=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' --connect-timeout 2 --max-time 3 "$browser_url" 2>>tunnel-check.log || true)
               if [ "$response_code" = "401" ]; then
                 break
               fi
+            fi
+            if [ $((i % 30)) -eq 0 ]; then
+              echo "Waiting for public tunnel DNS/HTTP readiness (attempt $i/300; HTTP ${response_code:-pending})."
             fi
             sleep 1
           done
